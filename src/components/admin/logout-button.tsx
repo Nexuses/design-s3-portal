@@ -11,7 +11,7 @@ export function LogoutButton() {
     setPending(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
-      router.replace("/admin");
+      router.replace("/login");
       router.refresh();
     } catch {
       setPending(false);

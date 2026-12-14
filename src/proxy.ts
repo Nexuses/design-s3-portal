@@ -7,7 +7,8 @@ export async function proxy(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySessionToken(token) : null;
 
-  const isLoginPage = pathname === "/admin";
+  const isLoginPage =
+    pathname === "/" || pathname === "/login" || pathname === "/admin";
   const isProtectedAdmin =
     pathname.startsWith("/admin/") && pathname !== "/admin";
 
@@ -16,7 +17,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isProtectedAdmin && !session) {
-    const loginUrl = new URL("/admin", request.url);
+    const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
@@ -25,5 +26,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*"],
+  matcher: ["/", "/login", "/admin", "/admin/:path*"],
 };
