@@ -85,3 +85,21 @@ export type BreadcrumbItem = {
   name: string;
   href: string;
 };
+
+export type PublicInventoryItem =
+  | {
+      type: "file";
+      id: string;
+      name: string;
+      mimeType: string;
+      size: number;
+      url: string;
+      downloadUrl: string;
+    }
+  | {
+      type: "folder";
+      id: string;
+      name: string;
+      path: string;
+      children: PublicInventoryItem[];
+    };

@@ -258,39 +258,32 @@ export function FileBrowser({
   }
 
   async function copyFolderLink(folder: FolderDTO) {
-    if (!folder.sharingEnabled || !folder.publicShareUrl) {
-      setMessage("Enable folder sharing first to copy a public link.");
-      return;
-    }
-    const absolute = folder.publicShareUrl.startsWith("http")
-      ? folder.publicShareUrl
-      : `${window.location.origin}${folder.publicShareUrl}`;
-    await navigator.clipboard.writeText(absolute);
-    setMessage("Sharing link copied.");
-  }
-
-  async function setFolderSharingEnabled(folder: FolderDTO, enabled: boolean) {
     setBusy(true);
     setMessage(null);
     try {
-      const response = await fetch(`/api/folders/${folder.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sharingEnabled: enabled }),
-      });
-      const json = (await response.json()) as {
-        folder?: FolderDTO;
-        error?: string;
-      };
-      if (!response.ok || !json.folder) {
-        setMessage(json.error ?? "Unable to update sharing.");
-        return;
+      let shareUrl = folder.publicShareUrl;
+      if (!shareUrl) {
+        const response = await fetch(`/api/folders/${folder.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ensureShare: true }),
+        });
+        const json = (await response.json()) as {
+          folder?: FolderDTO;
+          error?: string;
+        };
+        if (!response.ok || !json.folder?.publicShareUrl) {
+          setMessage(json.error ?? "Unable to create sharing link.");
+          return;
+        }
+        shareUrl = json.folder.publicShareUrl;
+        await load();
       }
-      setMessage(enabled ? "Folder sharing enabled." : "Folder sharing disabled.");
-      await load();
-      if (enabled && json.folder.publicShareUrl) {
-        await copyFolderLink(json.folder);
-      }
+      const absolute = shareUrl.startsWith("http")
+        ? shareUrl
+        : `${window.location.origin}${shareUrl}`;
+      await navigator.clipboard.writeText(absolute);
+      setMessage("Sharing link copied.");
     } finally {
       setBusy(false);
     }
@@ -557,14 +550,8 @@ export function FileBrowser({
                       <span className="block truncate">{item.folder.name}</span>
                       <span className="mt-0.5 block text-xs text-[var(--ink-muted)] md:hidden">
                         {formatDate(item.folder.updatedAt)}
-                        {item.folder.sharingEnabled ? " · Shared" : ""}
                       </span>
                     </span>
-                    {item.folder.sharingEnabled ? (
-                      <span className="hidden rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--accent)] md:inline">
-                        Shared
-                      </span>
-                    ) : null}
                   </Link>
                   <span className="hidden text-sm text-[var(--ink-muted)] md:inline">
                     —
@@ -575,14 +562,7 @@ export function FileBrowser({
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     <FileRowMenu
                       disabled={busy}
-                      sharingEnabled={item.folder.sharingEnabled}
                       onRename={() => void renameFolder(item.folder)}
-                      onEnableSharing={() =>
-                        void setFolderSharingEnabled(item.folder, true)
-                      }
-                      onDisableSharing={() =>
-                        void setFolderSharingEnabled(item.folder, false)
-                      }
                       onCopyShareLink={() => void copyFolderLink(item.folder)}
                       onRegenerateShareLink={() =>
                         void regenerateFolderShare(item.folder)
@@ -680,20 +660,10 @@ export function FileBrowser({
                     </p>
                   </div>
                 </Link>
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <span className="text-xs text-[var(--ink-muted)]">
-                    {item.folder.sharingEnabled ? "Sharing on" : "Private"}
-                  </span>
+                <div className="mt-3 flex items-center justify-end gap-2">
                   <FileRowMenu
                     disabled={busy}
-                    sharingEnabled={item.folder.sharingEnabled}
                     onRename={() => void renameFolder(item.folder)}
-                    onEnableSharing={() =>
-                      void setFolderSharingEnabled(item.folder, true)
-                    }
-                    onDisableSharing={() =>
-                      void setFolderSharingEnabled(item.folder, false)
-                    }
                     onCopyShareLink={() => void copyFolderLink(item.folder)}
                     onRegenerateShareLink={() =>
                       void regenerateFolderShare(item.folder)

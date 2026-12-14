@@ -106,37 +106,36 @@ export function ProjectsClient() {
     }
   }
 
-  async function toggleSharing(project: ProjectDTO) {
+  async function copyShareLink(project: ProjectDTO) {
     setBusyId(project.id);
     setMessage(null);
     try {
-      const response = await fetch(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sharingEnabled: !project.sharingEnabled }),
-      });
-      if (!response.ok) {
-        const json = (await response.json()) as { error?: string };
-        setMessage(json.error ?? "Unable to update sharing.");
-      } else {
+      let shareUrl = project.publicShareUrl;
+      if (!shareUrl) {
+        const response = await fetch(`/api/projects/${project.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ensureShare: true }),
+        });
+        const json = (await response.json()) as {
+          project?: ProjectDTO;
+          error?: string;
+        };
+        if (!response.ok || !json.project?.publicShareUrl) {
+          setMessage(json.error ?? "Unable to create share link.");
+          return;
+        }
+        shareUrl = json.project.publicShareUrl;
         await load();
       }
+      const absolute = shareUrl.startsWith("http")
+        ? shareUrl
+        : `${window.location.origin}${shareUrl}`;
+      await navigator.clipboard.writeText(absolute);
+      setMessage("Public link copied.");
     } finally {
       setBusyId(null);
     }
-  }
-
-  async function copyShareLink(project: ProjectDTO) {
-    if (!project.sharingEnabled || !project.publicShareUrl) {
-      setMessage("Enable sharing before copying the link.");
-      return;
-    }
-    const absolute =
-      project.publicShareUrl.startsWith("http")
-        ? project.publicShareUrl
-        : `${window.location.origin}${project.publicShareUrl}`;
-    await navigator.clipboard.writeText(absolute);
-    setMessage("Public link copied.");
   }
 
   return (
@@ -171,10 +170,9 @@ export function ProjectsClient() {
       ) : null}
 
       <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[var(--shadow-card)]">
-        <div className="hidden grid-cols-[1.4fr_0.7fr_0.8fr_1.6fr] gap-3 border-b border-[var(--line)] px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)] lg:grid">
+        <div className="hidden grid-cols-[1.4fr_0.7fr_1.8fr] gap-3 border-b border-[var(--line)] px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)] lg:grid">
           <span>Project</span>
           <span>Storage</span>
-          <span>Sharing</span>
           <span>Actions</span>
         </div>
 
@@ -196,7 +194,7 @@ export function ProjectsClient() {
             {projects.map((project) => (
               <li
                 key={project.id}
-                className="flex flex-col gap-3 border-b border-[var(--line)] px-4 py-4 last:border-b-0 sm:px-5 lg:grid lg:grid-cols-[1.4fr_0.7fr_0.8fr_1.6fr] lg:items-center"
+                className="flex flex-col gap-3 border-b border-[var(--line)] px-4 py-4 last:border-b-0 sm:px-5 lg:grid lg:grid-cols-[1.4fr_0.7fr_1.8fr] lg:items-center"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--surface-muted)]">
@@ -227,8 +225,7 @@ export function ProjectsClient() {
                       {project.slug}
                       <span className="lg:hidden">
                         {" "}
-                        · {formatBytes(project.storageBytes)} ·{" "}
-                        {project.sharingEnabled ? "Shared" : "Private"}
+                        · {formatBytes(project.storageBytes)}
                       </span>
                     </p>
                   </div>
@@ -236,10 +233,6 @@ export function ProjectsClient() {
 
                 <span className="hidden text-sm text-[var(--ink-muted)] lg:inline">
                   {formatBytes(project.storageBytes)}
-                </span>
-
-                <span className="hidden text-sm text-[var(--ink-muted)] lg:inline">
-                  {project.sharingEnabled ? "Enabled" : "Off"}
                 </span>
 
                 <div className="flex flex-wrap gap-2">
@@ -269,14 +262,6 @@ export function ProjectsClient() {
                       }
                     />
                   </label>
-                  <button
-                    type="button"
-                    disabled={busyId === project.id}
-                    onClick={() => void toggleSharing(project)}
-                    className="rounded-lg border border-[var(--line)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
-                  >
-                    {project.sharingEnabled ? "Disable share" : "Enable share"}
-                  </button>
                   <button
                     type="button"
                     disabled={busyId === project.id}

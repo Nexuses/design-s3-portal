@@ -1,5 +1,8 @@
-import type { PublicInventoryItem } from "@/lib/public-share";
+"use client";
+
+import { useEffect, useState } from "react";
 import { formatBytes } from "@/lib/format";
+import type { PublicInventoryItem } from "@/lib/types";
 
 function isImageItem(item: Extract<PublicInventoryItem, { type: "file" }>) {
   return (
@@ -66,7 +69,7 @@ function InventoryList({
   }
 
   return (
-    <ul className={depth === 0 ? "list-none" : "list-none"}>
+    <ul className="list-none">
       {items.map((item) =>
         item.type === "folder" ? (
           <li key={`folder-${item.id}`} className="border-b border-[var(--line)] last:border-b-0">
@@ -79,17 +82,17 @@ function InventoryList({
                   <path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z" />
                 </svg>
               </span>
-              <div className="min-w-0">
-                <strong className="block text-sm font-semibold text-[var(--ink)]">
+              <div className="min-w-0 flex-1" style={{ paddingLeft: depth * 12 }}>
+                <p className="truncate text-sm font-semibold text-[var(--ink)]">
                   {item.name}
-                </strong>
-                <span className="mt-0.5 block break-all text-xs text-[var(--ink-muted)]">
+                </p>
+                <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
                   {item.path}
-                </span>
+                </p>
               </div>
             </div>
             {item.children.length > 0 ? (
-              <div className="pl-2 sm:pl-4">
+              <div className="border-t border-[var(--line)]">
                 <InventoryList items={item.children} depth={depth + 1} />
               </div>
             ) : null}
@@ -117,27 +120,83 @@ function countItems(items: PublicInventoryItem[]) {
   return { files, folders };
 }
 
-type ShareInventoryProps = {
-  projectName: string | null;
-  folderName: string;
-  folderPath: string;
-  shareUrl: string;
+type InventoryPayload = {
+  project: { id: string; name: string; slug: string } | null;
+  folder: {
+    id: string;
+    name: string;
+    path: string;
+    shareSlug: string | null;
+    shareUrl: string;
+  };
   jsonUrl: string;
   generatedAt: string;
   items: PublicInventoryItem[];
+  error?: string;
+};
+
+type ShareInventoryProps = {
+  shareKey: string;
+  shareKind?: "folder" | "project";
 };
 
 export function ShareInventory({
-  projectName,
-  folderName,
-  folderPath,
-  shareUrl,
-  jsonUrl,
-  generatedAt,
-  items,
+  shareKey,
+  shareKind = "folder",
 }: ShareInventoryProps) {
-  const counts = countItems(items);
-  const generatedLabel = new Date(generatedAt).toLocaleString(undefined, {
+  const [data, setData] = useState<InventoryPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    const endpoint =
+      shareKind === "project"
+        ? `/api/public/projects/${encodeURIComponent(shareKey)}`
+        : `/api/public/folders/${encodeURIComponent(shareKey)}`;
+
+    void fetch(endpoint)
+      .then(async (response) => {
+        const json = (await response.json()) as InventoryPayload;
+        if (cancelled) return;
+        if (!response.ok) {
+          setError(json.error ?? "Unable to load inventory.");
+          setData(null);
+          return;
+        }
+        setData(json);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Unable to load inventory.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareKey, shareKind]);
+
+  if (loading) {
+    return (
+      <section className="border-t border-[var(--line)] bg-[var(--surface)] px-4 py-10 sm:px-8">
+        <div className="mx-auto max-w-6xl">
+          <div className="h-48 animate-pulse rounded-3xl bg-[var(--surface-muted)]" />
+        </div>
+      </section>
+    );
+  }
+
+  if (error || !data) {
+    return null;
+  }
+
+  const counts = countItems(data.items);
+  const generatedLabel = new Date(data.generatedAt).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -159,19 +218,19 @@ export function ShareInventory({
             <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-                  Shared folder
+                  {shareKind === "project" ? "Shared project" : "Shared folder"}
                 </p>
                 <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
-                  {folderName}
+                  {data.folder.name}
                 </h1>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {projectName ? (
+                  {data.project?.name ? (
                     <span className="inline-flex items-center rounded-full bg-[var(--surface-muted)] px-3 py-1 text-xs font-medium text-[var(--ink)]">
-                      Project · {projectName}
+                      Project · {data.project.name}
                     </span>
                   ) : null}
                   <span className="inline-flex max-w-full items-center rounded-full bg-[var(--surface-muted)] px-3 py-1 text-xs font-medium text-[var(--ink-muted)]">
-                    <span className="truncate">Path · {folderPath}</span>
+                    <span className="truncate">Path · {data.folder.path}</span>
                   </span>
                   <span className="inline-flex items-center rounded-full bg-[var(--surface-muted)] px-3 py-1 text-xs font-medium text-[var(--ink-muted)]">
                     {counts.folders} folders · {counts.files} files
@@ -181,13 +240,13 @@ export function ShareInventory({
 
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={shareUrl}
+                  href={data.folder.shareUrl}
                   className="inline-flex h-10 items-center rounded-full border border-[var(--line)] bg-white px-4 text-sm font-semibold text-[var(--ink)] no-underline transition hover:bg-[var(--surface-muted)]"
                 >
                   Share page
                 </a>
                 <a
-                  href={jsonUrl}
+                  href={data.jsonUrl}
                   className="inline-flex h-10 items-center rounded-full bg-[var(--accent)] px-4 text-sm font-semibold text-white no-underline transition hover:bg-[var(--accent-hover)]"
                 >
                   JSON feed
@@ -210,7 +269,7 @@ export function ShareInventory({
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
-              <InventoryList items={items} />
+              <InventoryList items={data.items} />
             </div>
           </div>
         </article>

@@ -7,9 +7,6 @@ type FileRowMenuProps = {
   onRename: () => void;
   onDownload?: () => void;
   onDelete: () => void;
-  sharingEnabled?: boolean;
-  onEnableSharing?: () => void;
-  onDisableSharing?: () => void;
   onCopyShareLink?: () => void;
   onRegenerateShareLink?: () => void;
   disabled?: boolean;
@@ -25,9 +22,6 @@ export function FileRowMenu({
   onRename,
   onDownload,
   onDelete,
-  sharingEnabled,
-  onEnableSharing,
-  onDisableSharing,
   onCopyShareLink,
   onRegenerateShareLink,
   disabled,
@@ -37,12 +31,7 @@ export function FileRowMenu({
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const hasSharing = Boolean(
-    onEnableSharing ||
-      onDisableSharing ||
-      onCopyShareLink ||
-      onRegenerateShareLink,
-  );
+  const hasSharing = Boolean(onCopyShareLink || onRegenerateShareLink);
 
   useEffect(() => {
     setMounted(true);
@@ -58,9 +47,8 @@ export function FileRowMenu({
       const menuWidth = 200;
       let itemCount = 2; // rename + delete
       if (onDownload) itemCount += 1;
-      if (hasSharing) {
-        itemCount += sharingEnabled ? 3 : 1;
-      }
+      if (onCopyShareLink) itemCount += 1;
+      if (onRegenerateShareLink) itemCount += 1;
       const menuHeight = itemCount * 40 + 8;
       const gap = 6;
       const spaceBelow = window.innerHeight - rect.bottom;
@@ -83,7 +71,7 @@ export function FileRowMenu({
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, onDownload, hasSharing, sharingEnabled]);
+  }, [open, onDownload, hasSharing, onCopyShareLink, onRegenerateShareLink]);
 
   useEffect(() => {
     if (!open) return;
@@ -142,64 +130,31 @@ export function FileRowMenu({
           Download
         </button>
       ) : null}
-      {hasSharing ? (
-        <>
-          {sharingEnabled ? (
-            <>
-              {onCopyShareLink ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]"
-                  onClick={() => {
-                    setOpen(false);
-                    onCopyShareLink();
-                  }}
-                >
-                  Copy sharing link
-                </button>
-              ) : null}
-              {onRegenerateShareLink ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]"
-                  onClick={() => {
-                    setOpen(false);
-                    onRegenerateShareLink();
-                  }}
-                >
-                  Regenerate sharing link
-                </button>
-              ) : null}
-              {onDisableSharing ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]"
-                  onClick={() => {
-                    setOpen(false);
-                    onDisableSharing();
-                  }}
-                >
-                  Disable sharing
-                </button>
-              ) : null}
-            </>
-          ) : onEnableSharing ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]"
-              onClick={() => {
-                setOpen(false);
-                onEnableSharing();
-              }}
-            >
-              Enable sharing
-            </button>
-          ) : null}
-        </>
+      {onCopyShareLink ? (
+        <button
+          type="button"
+          role="menuitem"
+          className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]"
+          onClick={() => {
+            setOpen(false);
+            onCopyShareLink();
+          }}
+        >
+          Copy sharing link
+        </button>
+      ) : null}
+      {onRegenerateShareLink ? (
+        <button
+          type="button"
+          role="menuitem"
+          className="block w-full px-3 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]"
+          onClick={() => {
+            setOpen(false);
+            onRegenerateShareLink();
+          }}
+        >
+          Regenerate sharing link
+        </button>
       ) : null}
       <button
         type="button"

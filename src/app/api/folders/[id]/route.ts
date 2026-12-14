@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import {
   deleteFolderCascade,
+  ensureFolderShare,
   getFolderById,
   regenerateFolderShareLink,
   renameFolder,
-  setFolderSharing,
 } from "@/lib/folders";
 import { requestOrigin, requireAdmin } from "@/lib/require-auth";
 
@@ -32,7 +32,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const body = (await request.json()) as {
       name?: string;
-      sharingEnabled?: boolean;
+      ensureShare?: boolean;
       regenerateShareLink?: boolean;
     };
     const origin = requestOrigin(request);
@@ -41,8 +41,8 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (typeof body.name === "string") {
       folder = await renameFolder(id, body.name, origin);
     }
-    if (typeof body.sharingEnabled === "boolean") {
-      folder = await setFolderSharing(id, body.sharingEnabled, origin);
+    if (body.ensureShare === true) {
+      folder = await ensureFolderShare(id, origin);
     }
     if (body.regenerateShareLink === true) {
       folder = await regenerateFolderShareLink(id, origin);

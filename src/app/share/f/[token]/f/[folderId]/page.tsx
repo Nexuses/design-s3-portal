@@ -4,11 +4,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PublicFileBrowser } from "@/components/public/public-file-browser";
 import { ShareInventory } from "@/components/public/share-inventory";
-import {
-  assertSharedAccess,
-  buildPublicFolderInventory,
-  resolveSharedFolder,
-} from "@/lib/public-share";
+import { resolveSharedFolder } from "@/lib/public-share";
+
+export const instant = false;
 
 export const metadata: Metadata = {
   title: "Shared Folder · Nexuses",
@@ -31,26 +29,10 @@ async function ShareFolderContent({
     redirect(`/share/${shared.shareSlug}/f/${folderId}`);
   }
 
-  let inventory;
-  try {
-    await assertSharedAccess({ slugOrToken: token, folderId });
-    inventory = await buildPublicFolderInventory({ slugOrToken: token });
-  } catch {
-    return <PublicFileBrowser shareKey={token} folderId={folderId} />;
-  }
-
   return (
     <div className="min-h-full bg-[var(--surface)]">
       <PublicFileBrowser shareKey={token} folderId={folderId} />
-      <ShareInventory
-        projectName={inventory.project?.name ?? null}
-        folderName={inventory.folder.name}
-        folderPath={inventory.folder.path}
-        shareUrl={inventory.folder.shareUrl}
-        jsonUrl={inventory.jsonUrl}
-        generatedAt={inventory.generatedAt}
-        items={inventory.items}
-      />
+      <ShareInventory shareKey={token} />
     </div>
   );
 }

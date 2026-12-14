@@ -100,40 +100,37 @@ export function ProjectWorkspace({
     }
   }
 
-  async function toggleSharing() {
+  async function copyShareLink() {
     if (!project) return;
     setBusy(true);
     setMessage(null);
     try {
-      const response = await fetch(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sharingEnabled: !project.sharingEnabled }),
-      });
-      const json = (await response.json()) as {
-        project?: ProjectDTO;
-        error?: string;
-      };
-      if (!response.ok) {
-        setMessage(json.error ?? "Unable to update sharing.");
-      } else if (json.project) {
+      let shareUrl = project.publicShareUrl;
+      if (!shareUrl) {
+        const response = await fetch(`/api/projects/${project.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ensureShare: true }),
+        });
+        const json = (await response.json()) as {
+          project?: ProjectDTO;
+          error?: string;
+        };
+        if (!response.ok || !json.project?.publicShareUrl) {
+          setMessage(json.error ?? "Unable to create share link.");
+          return;
+        }
         setProject(json.project);
+        shareUrl = json.project.publicShareUrl;
       }
+      const absolute = shareUrl.startsWith("http")
+        ? shareUrl
+        : `${window.location.origin}${shareUrl}`;
+      await navigator.clipboard.writeText(absolute);
+      setMessage("Public link copied.");
     } finally {
       setBusy(false);
     }
-  }
-
-  async function copyShareLink() {
-    if (!project?.sharingEnabled || !project.publicShareUrl) {
-      setMessage("Enable sharing before copying the link.");
-      return;
-    }
-    const absolute = project.publicShareUrl.startsWith("http")
-      ? project.publicShareUrl
-      : `${window.location.origin}${project.publicShareUrl}`;
-    await navigator.clipboard.writeText(absolute);
-    setMessage("Public link copied.");
   }
 
   async function removeProject() {
@@ -251,14 +248,6 @@ export function ProjectWorkspace({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void toggleSharing()}
-                  className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
-                >
-                  {project.sharingEnabled ? "Disable sharing" : "Enable sharing"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
                   onClick={() => void copyShareLink()}
                   className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
                 >
@@ -297,10 +286,7 @@ export function ProjectWorkspace({
             />
           </div>
           <div className="mt-6 rounded-xl bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--ink-muted)]">
-            Sharing:{" "}
-            <span className="font-medium text-[var(--ink)]">
-              {project.sharingEnabled ? "Enabled" : "Disabled"}
-            </span>
+            Folder share links are always available from the file browser.
           </div>
         </aside>
       </div>

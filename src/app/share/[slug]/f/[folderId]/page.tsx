@@ -3,10 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { PublicFileBrowser } from "@/components/public/public-file-browser";
 import { ShareInventory } from "@/components/public/share-inventory";
-import {
-  assertSharedAccess,
-  buildPublicFolderInventory,
-} from "@/lib/public-share";
+import { assertSharedAccess } from "@/lib/public-share";
 
 export const instant = false;
 
@@ -48,23 +45,10 @@ export default async function SharedSubfolderBySlugPage({
   }).catch(() => null);
   if (!access) notFound();
 
-  const inventory = await buildPublicFolderInventory({
-    slugOrToken: slug,
-  }).catch(() => null);
-  if (!inventory) notFound();
-
   return (
     <div className="min-h-full bg-[var(--surface)]">
       <PublicFileBrowser shareKey={slug} folderId={folderId} />
-      <ShareInventory
-        projectName={inventory.project?.name ?? null}
-        folderName={inventory.folder.name}
-        folderPath={inventory.folder.path}
-        shareUrl={inventory.folder.shareUrl}
-        jsonUrl={inventory.jsonUrl}
-        generatedAt={inventory.generatedAt}
-        items={inventory.items}
-      />
+      <ShareInventory shareKey={slug} />
     </div>
   );
 }

@@ -13,24 +13,22 @@ import type {
 
 function toFolderDTO(folder: WithId<FolderDoc>, origin?: string): FolderDTO {
   const shareSlug = folder.shareSlug ?? null;
-  const publicShareUrl =
-    folder.sharingEnabled && shareSlug
+  const publicShareUrl = shareSlug
+    ? origin
+      ? `${origin}/share/${shareSlug}`
+      : `/share/${shareSlug}`
+    : folder.publicShareToken
       ? origin
-        ? `${origin}/share/${shareSlug}`
-        : `/share/${shareSlug}`
-      : folder.sharingEnabled && folder.publicShareToken
-        ? origin
-          ? `${origin}/share/f/${folder.publicShareToken}`
-          : `/share/f/${folder.publicShareToken}`
-        : null;
+        ? `${origin}/share/f/${folder.publicShareToken}`
+        : `/share/f/${folder.publicShareToken}`
+      : null;
 
   const jsonKey = shareSlug || folder.publicShareToken;
-  const jsonUrl =
-    folder.sharingEnabled && jsonKey
-      ? origin
-        ? `${origin}/api/public/folders/${jsonKey}`
-        : `/api/public/folders/${jsonKey}`
-      : null;
+  const jsonUrl = jsonKey
+    ? origin
+      ? `${origin}/api/public/folders/${jsonKey}`
+      : `/api/public/folders/${jsonKey}`
+    : null;
 
   return {
     id: folder._id.toHexString(),
@@ -38,7 +36,7 @@ function toFolderDTO(folder: WithId<FolderDoc>, origin?: string): FolderDTO {
     parentId: folder.parentId ? folder.parentId.toHexString() : null,
     name: folder.name,
     path: folder.path,
-    sharingEnabled: folder.sharingEnabled,
+    sharingEnabled: true,
     publicShareToken: folder.publicShareToken,
     shareSlug,
     publicShareUrl,
@@ -108,16 +106,46 @@ export async function getBreadcrumbs(
   if (!folderId || !ObjectId.isValid(folderId)) return crumbs;
 
   const db = await getDb();
-  const chain: FolderDoc[] = [];
-  let currentId: ObjectId | null = new ObjectId(folderId);
+  const projectObjectId = new ObjectId(projectId);
+  const rows = await db
+    .collection<FolderDoc>("folders")
+    .aggregate<FolderDoc & { ancestors: FolderDoc[] }>([
+      {
+        $match: {
+          _id: new ObjectId(folderId),
+          projectId: projectObjectId,
+        },
+      },
+      {
+        $graphLookup: {
+          from: "folders",
+          startWith: "$parentId",
+          connectFromField: "parentId",
+          connectToField: "_id",
+          as: "ancestors",
+          restrictSearchWithMatch: { projectId: projectObjectId },
+        },
+      },
+    ])
+    .toArray();
 
-  while (currentId) {
-    const folder: FolderDoc | null = await db
-      .collection<FolderDoc>("folders")
-      .findOne({ _id: currentId, projectId: new ObjectId(projectId) });
+  const current = rows[0];
+  if (!current) return crumbs;
+
+  const byId = new Map(
+    [...current.ancestors, current].map((folder) => [
+      folder._id.toHexString(),
+      folder,
+    ]),
+  );
+
+  const chain: FolderDoc[] = [];
+  let cursor: ObjectId | null = current._id;
+  while (cursor) {
+    const folder = byId.get(cursor.toHexString());
     if (!folder) break;
     chain.unshift(folder);
-    currentId = folder.parentId;
+    cursor = folder.parentId;
   }
 
   for (const folder of chain) {
@@ -171,14 +199,19 @@ export async function createFolder(input: {
 
   const now = new Date();
   const path = `${parentPath}/${trimmed}`.replace(/\/+/g, "/");
+  const publicShareToken = randomBytes(16).toString("hex");
+  const shareSlug = await uniqueShareSlug(
+    `${project.slug || "project"}-${trimmed}`,
+  );
+
   const doc = {
     projectId: projectObjectId,
     parentId: parentObjectId,
     name: trimmed,
     path,
-    sharingEnabled: false,
-    publicShareToken: null,
-    shareSlug: null,
+    sharingEnabled: true,
+    publicShareToken,
+    shareSlug,
     createdAt: now,
     updatedAt: now,
   };
@@ -216,10 +249,11 @@ export async function renameFolder(
   const oldPath = folder.path;
   const parentPath = oldPath.slice(0, oldPath.lastIndexOf("/")) || "";
   const newPath = `${parentPath}/${trimmed}`.replace(/\/+/g, "/");
+  const now = new Date();
 
   await db.collection<FolderDoc>("folders").updateOne(
     { _id: folderId },
-    { $set: { name: trimmed, path: newPath, updatedAt: new Date() } },
+    { $set: { name: trimmed, path: newPath, updatedAt: now } },
   );
 
   const descendants = await db
@@ -230,48 +264,61 @@ export async function renameFolder(
     })
     .toArray();
 
-  for (const child of descendants) {
-    const updatedPath = child.path.replace(oldPath, newPath);
-    await db.collection<FolderDoc>("folders").updateOne(
-      { _id: child._id },
-      { $set: { path: updatedPath, updatedAt: new Date() } },
+  if (descendants.length > 0) {
+    await db.collection<FolderDoc>("folders").bulkWrite(
+      descendants.map((child) => ({
+        updateOne: {
+          filter: { _id: child._id },
+          update: {
+            $set: {
+              path: child.path.replace(oldPath, newPath),
+              updatedAt: now,
+            },
+          },
+        },
+      })),
     );
   }
 
   return getFolderById(id, origin);
 }
 
-export async function setFolderSharing(
-  id: string,
-  enabled: boolean,
-  origin?: string,
-) {
+/** Ensure a folder has a public share slug/token (for older rows). */
+export async function ensureFolderShare(id: string, origin?: string) {
   if (!ObjectId.isValid(id)) return null;
   const db = await getDb();
   const folderId = new ObjectId(id);
   const folder = await db.collection<FolderDoc>("folders").findOne({ _id: folderId });
   if (!folder) return null;
 
+  if (folder.publicShareToken && folder.shareSlug) {
+    if (!folder.sharingEnabled) {
+      await db.collection<FolderDoc>("folders").updateOne(
+        { _id: folderId },
+        { $set: { sharingEnabled: true, updatedAt: new Date() } },
+      );
+    }
+    return getFolderById(id, origin);
+  }
+
   const project = await db
     .collection<ProjectDoc>("projects")
     .findOne({ _id: folder.projectId });
 
-  let publicShareToken = folder.publicShareToken;
-  let shareSlug = folder.shareSlug ?? null;
-
-  if (enabled) {
-    publicShareToken = publicShareToken ?? randomBytes(16).toString("hex");
-    if (!shareSlug) {
-      const base = `${project?.slug || "project"}-${folder.name}`;
-      shareSlug = await uniqueShareSlug(base, folderId);
-    }
-  }
+  const publicShareToken =
+    folder.publicShareToken ?? randomBytes(16).toString("hex");
+  const shareSlug =
+    folder.shareSlug ??
+    (await uniqueShareSlug(
+      `${project?.slug || "project"}-${folder.name}`,
+      folderId,
+    ));
 
   await db.collection<FolderDoc>("folders").updateOne(
     { _id: folderId },
     {
       $set: {
-        sharingEnabled: enabled,
+        sharingEnabled: true,
         publicShareToken,
         shareSlug,
         updatedAt: new Date(),
@@ -288,9 +335,6 @@ export async function regenerateFolderShareLink(id: string, origin?: string) {
   const folderId = new ObjectId(id);
   const folder = await db.collection<FolderDoc>("folders").findOne({ _id: folderId });
   if (!folder) return null;
-  if (!folder.sharingEnabled) {
-    throw new Error("Enable sharing before regenerating the link.");
-  }
 
   const project = await db
     .collection<ProjectDoc>("projects")
@@ -305,6 +349,7 @@ export async function regenerateFolderShareLink(id: string, origin?: string) {
     { _id: folderId },
     {
       $set: {
+        sharingEnabled: true,
         publicShareToken,
         shareSlug,
         updatedAt: new Date(),

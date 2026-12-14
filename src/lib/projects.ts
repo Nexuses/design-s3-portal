@@ -9,12 +9,11 @@ function toProjectDTO(
   project: WithId<ProjectDoc>,
   origin?: string,
 ): ProjectDTO {
-  const publicShareUrl =
-    project.sharingEnabled && project.publicShareToken && origin
+  const publicShareUrl = project.publicShareToken
+    ? origin
       ? `${origin}/share/p/${project.publicShareToken}`
-      : project.sharingEnabled && project.publicShareToken
-        ? `/share/p/${project.publicShareToken}`
-        : null;
+      : `/share/p/${project.publicShareToken}`
+    : null;
 
   return {
     id: project._id.toHexString(),
@@ -22,7 +21,7 @@ function toProjectDTO(
     slug: project.slug,
     logoUrl: project.logoUrl,
     storageBytes: project.storageBytes,
-    sharingEnabled: project.sharingEnabled,
+    sharingEnabled: true,
     publicShareToken: project.publicShareToken,
     publicShareUrl,
     createdAt: project.createdAt.toISOString(),
@@ -90,8 +89,8 @@ export async function createProject(name: string, origin?: string) {
     logoS3Key: null,
     logoUrl: null,
     storageBytes: 0,
-    sharingEnabled: false,
-    publicShareToken: null,
+    sharingEnabled: true,
+    publicShareToken: randomBytes(16).toString("hex"),
     createdAt: now,
     updatedAt: now,
   };
@@ -128,27 +127,28 @@ export async function renameProject(id: string, name: string, origin?: string) {
   return getProjectById(id, origin);
 }
 
-export async function setProjectSharing(
-  id: string,
-  enabled: boolean,
-  origin?: string,
-) {
+/** Ensure a project has a public share token (for older rows). */
+export async function ensureProjectShare(id: string, origin?: string) {
   if (!ObjectId.isValid(id)) return null;
   const db = await getDb();
   const projectId = new ObjectId(id);
-  const existing = await db.collection<ProjectDoc>("projects").findOne({ _id: projectId });
+  const existing = await db
+    .collection<ProjectDoc>("projects")
+    .findOne({ _id: projectId });
   if (!existing) return null;
 
+  if (existing.publicShareToken && existing.sharingEnabled) {
+    return toProjectDTO(existing, origin);
+  }
+
   const publicShareToken =
-    enabled
-      ? existing.publicShareToken ?? randomBytes(16).toString("hex")
-      : existing.publicShareToken;
+    existing.publicShareToken ?? randomBytes(16).toString("hex");
 
   await db.collection<ProjectDoc>("projects").updateOne(
     { _id: projectId },
     {
       $set: {
-        sharingEnabled: enabled,
+        sharingEnabled: true,
         publicShareToken,
         updatedAt: new Date(),
       },
@@ -214,26 +214,26 @@ export async function deleteProject(id: string) {
 
 export async function getDashboardData(origin?: string) {
   const db = await getDb();
-  const projects = await db
-    .collection<ProjectDoc>("projects")
-    .find({})
-    .sort({ updatedAt: -1 })
-    .toArray();
-
-  const totalFiles = await db.collection<FileDoc>("files").countDocuments();
-  const storageAgg = await db
-    .collection<ProjectDoc>("projects")
-    .aggregate<{ total: number }>([
-      { $group: { _id: null, total: { $sum: "$storageBytes" } } },
-    ])
-    .toArray();
-
-  const recentFiles = await db
-    .collection<FileDoc>("files")
-    .find({})
-    .sort({ createdAt: -1 })
-    .limit(8)
-    .toArray();
+  const [projects, totalFiles, storageAgg, recentFiles] = await Promise.all([
+    db
+      .collection<ProjectDoc>("projects")
+      .find({})
+      .sort({ updatedAt: -1 })
+      .toArray(),
+    db.collection<FileDoc>("files").countDocuments(),
+    db
+      .collection<ProjectDoc>("projects")
+      .aggregate<{ total: number }>([
+        { $group: { _id: null, total: { $sum: "$storageBytes" } } },
+      ])
+      .toArray(),
+    db
+      .collection<FileDoc>("files")
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(8)
+      .toArray(),
+  ]);
 
   const projectNameById = new Map(
     projects.map((project) => [project._id.toHexString(), project.name]),

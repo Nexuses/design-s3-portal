@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import {
   deleteProject,
+  ensureProjectShare,
   getProjectById,
-  getProjectFiles,
   renameProject,
-  setProjectSharing,
 } from "@/lib/projects";
 import { requestOrigin, requireAdmin } from "@/lib/require-auth";
 
@@ -22,8 +21,7 @@ export async function GET(request: Request, context: RouteContext) {
     if (!project) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
-    const files = await getProjectFiles(id);
-    return NextResponse.json({ project, files });
+    return NextResponse.json({ project });
   } catch (err) {
     console.error("Get project failed:", err);
     return NextResponse.json(
@@ -41,7 +39,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const body = (await request.json()) as {
       name?: string;
-      sharingEnabled?: boolean;
+      ensureShare?: boolean;
     };
     const origin = requestOrigin(request);
 
@@ -49,8 +47,8 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (typeof body.name === "string") {
       project = await renameProject(id, body.name, origin);
     }
-    if (typeof body.sharingEnabled === "boolean") {
-      project = await setProjectSharing(id, body.sharingEnabled, origin);
+    if (body.ensureShare === true) {
+      project = await ensureProjectShare(id, origin);
     }
 
     if (!project) {

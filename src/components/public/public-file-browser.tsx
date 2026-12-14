@@ -26,9 +26,12 @@ type ShareBrowseData = {
   error?: string;
 };
 
+type ShareKind = "folder" | "project";
+
 type PublicFileBrowserProps = {
   shareKey: string;
   folderId?: string | null;
+  shareKind?: ShareKind;
 };
 
 type SortOption = "recent" | "oldest" | "name-asc" | "name-desc" | "largest" | "smallest";
@@ -61,6 +64,7 @@ function downloadFromUrl(url: string, filename: string) {
 export function PublicFileBrowser({
   shareKey,
   folderId = null,
+  shareKind = "folder",
 }: PublicFileBrowserProps) {
   const [data, setData] = useState<ShareBrowseData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,13 +76,21 @@ export function PublicFileBrowser({
   const [preview, setPreview] = useState<{ src: string; alt: string } | null>(
     null,
   );
+  const apiBase =
+    shareKind === "project"
+      ? `/api/share/p/${encodeURIComponent(shareKey)}`
+      : `/api/share/f/${encodeURIComponent(shareKey)}`;
+  const pageBase =
+    shareKind === "project"
+      ? `/share/p/${encodeURIComponent(shareKey)}`
+      : `/share/${encodeURIComponent(shareKey)}`;
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const qs = folderId ? `?folderId=${encodeURIComponent(folderId)}` : "";
-      const response = await fetch(`/api/share/f/${shareKey}/browse${qs}`);
+      const response = await fetch(`${apiBase}/browse${qs}`);
       const json = (await response.json()) as ShareBrowseData;
       if (!response.ok) {
         setError(json.error ?? "Unable to open shared folder.");
@@ -91,7 +103,7 @@ export function PublicFileBrowser({
     } finally {
       setLoading(false);
     }
-  }, [shareKey, folderId]);
+  }, [apiBase, folderId]);
 
   useEffect(() => {
     void load();
@@ -148,14 +160,12 @@ export function PublicFileBrowser({
     setMessage(success);
   }
 
-  const key = data?.shareKey || shareKey;
-
   function folderHref(id: string) {
-    return `/share/${key}/f/${id}`;
+    return `${pageBase}/f/${id}`;
   }
 
   function downloadFolder(targetFolderId: string) {
-    window.location.href = `/api/share/f/${encodeURIComponent(key)}/download?folderId=${encodeURIComponent(targetFolderId)}`;
+    window.location.href = `${apiBase}/download?folderId=${encodeURIComponent(targetFolderId)}`;
   }
 
   if (loading) {
@@ -240,7 +250,7 @@ export function PublicFileBrowser({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-                Shared folder
+                {shareKind === "project" ? "Shared project" : "Shared folder"}
               </p>
               <h1 className="mt-1 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl">
                 {currentTitle}
